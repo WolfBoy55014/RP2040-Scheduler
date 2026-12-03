@@ -460,13 +460,13 @@ kelp_error_t com_get_char_array(uint16_t channel_id, char* data, uint32_t max_si
             return KELP_WRONG_TYPE; // wrong data type
         }
 
-        if (p * data_size + data_this_packet > max_size) {
+        uint32_t total_read = p * data_size;
+        if (total_read + data_this_packet > max_size) {
             // shrink data_this_packet when there isn't enough room
-            uint32_t total_read = p * data_size;
             data_this_packet = max_size - total_read;
         }
 
-        memcpy(&data[p * data_size], &data_packet[prefix_size], data_this_packet);
+        memcpy(&data[total_read], &data_packet[prefix_size], data_this_packet);
     }
 
     if (*size > max_size) {

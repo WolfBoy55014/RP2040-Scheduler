@@ -12,6 +12,10 @@
 #include "scheduler_internal.h"
 #include "spinlock_internal.h"
 
+// TODO: One-publisher-multiple-consumer channels?
+// use uint8 or uint16 to mask if data is new to each consumer?
+// only oneway?
+
 com_channel_t com_channels[NUM_CHANNELS];
 
 // ---------------------------+
@@ -403,7 +407,7 @@ kelp_error_t com_channel_write(uint16_t channel_id, const uint8_t* bytes, uint16
 
     if (fifo->full) {
         channel_spin_unlock(channel_id, saved_irq);
-        return KELP_CHANNEL_FULL;
+        return KELP_FULL;
     }
 
     memcpy(fifo->bytes, bytes, size);
@@ -471,7 +475,7 @@ kelp_error_t com_channel_read(uint16_t channel_id, uint8_t* buffer, uint16_t* by
 
     if (!fifo->full) {
         channel_spin_unlock(channel_id, saved_irq);
-        return KELP_CHANNEL_EMPTY;
+        return KELP_EMPTY;
     }
 
     uint16_t fifo_count = fifo->count;
@@ -517,7 +521,7 @@ kelp_error_t com_channel_read_no_reset(uint16_t channel_id, uint8_t* buffer, uin
 
     if (!fifo->full) {
         channel_spin_unlock(channel_id, saved_irq);
-        return KELP_CHANNEL_EMPTY;
+        return KELP_EMPTY;
     }
 
     uint16_t fifo_count = fifo->count;
@@ -557,14 +561,14 @@ kelp_error_t com_channel_peek(uint16_t channel_id, uint8_t* byte) {
 
     if (!fifo->full) {
         channel_spin_unlock(channel_id, saved_irq);
-        return KELP_CHANNEL_EMPTY;
+        return KELP_EMPTY;
     }
 
     const uint32_t fifo_count = fifo->count;
 
     if (fifo_count < 1) {
         channel_spin_unlock(channel_id, saved_irq);
-        return KELP_CHANNEL_EMPTY;
+        return KELP_EMPTY;
     }
 
     *byte = fifo->bytes[0];
