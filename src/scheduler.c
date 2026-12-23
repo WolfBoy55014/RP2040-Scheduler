@@ -228,6 +228,7 @@ static void idle_task(uint32_t pid, uint32_t* signals, char* args) {
 }
 
 static void scheduler_start_this_core() {
+    KERNEL_DEBUG("Starting scheduler on core %u", get_core_num());
     task_add(idle_task, 0 + CORE_NUM, 0);
     scheduler_t* scheduler = get_scheduler();
 #if CPU_FANCY_USAGE_MONITORING
@@ -241,7 +242,7 @@ static void scheduler_start_this_core() {
     NVIC_SetPriority(SysTick_IRQn, 2);
 
     if (num_tasks == 0) {
-        PRINT_WARNING("No tasks to run\n");
+        KERNEL_DEBUG("No tasks to run");
         return; // no tasks
     }
 
@@ -738,6 +739,7 @@ bool task_exists(uint32_t pid) {
 }
 
 kelp_error_t kernel_start() {
+    KERNEL_DEBUG("Starting kernel!");
 #if STATUS_LED
     gpio_init(STATUS_LED_PIN);
     gpio_set_dir(STATUS_LED_PIN, GPIO_OUT);
@@ -768,13 +770,13 @@ kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), co
     const uint32_t saved_irq = scheduler_spin_lock();
 
     if (num_tasks >= MAX_TASKS) {
-        PRINT_WARNING("No more open tasks.\n");
+        KERNEL_DEBUG("No more open tasks.\n");
         scheduler_spin_unlock(saved_irq);
         return KELP_NONE_FREE; // no more slots empty
     }
 
     if (task_exists_no_lock(id)) {
-        PRINT_WARNING("Task id already taken.\n");
+        KERNEL_DEBUG("Task id already taken.\n");
         scheduler_spin_unlock(saved_irq);
         return KELP_ID_TAKEN; // id taken
     }

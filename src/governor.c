@@ -65,6 +65,7 @@ static void update_peripherals(uint32_t peri_clock_freq) {
 }
 
 void governor_init() {
+    KERNEL_DEBUG("Initializing governor...");
     current_power_mode = GOVERNOR_BALANCED;
     target_utilization = GOVERNOR_TARGET_BALANCED;
     current_freq = GOVERNOR_DEFAULT_FREQ;

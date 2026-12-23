@@ -5,6 +5,7 @@
 #include "channel_internal.h"
 #include "channel.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,6 +59,7 @@ kelp_error_t channel_garbage_collect() {
 }
 
 kelp_error_t init_channels() {
+    KERNEL_DEBUG("Initializing channels...");
     uint32_t saved_irq = global_channel_spin_lock();
 
     for (uint16_t c = 0; c < NUM_CHANNELS; c++) {
@@ -85,6 +87,8 @@ kelp_error_t init_channels() {
         channel->fifo_tx.bytes = (uint8_t *) tx_memory;
         channel_spin_unlock_unsafe(c);
     }
+
+    KERNEL_DEBUG("Initialized %d channels", NUM_CHANNELS);
     global_channel_spin_unlock(saved_irq);
     return KELP_OK;
 }

@@ -2,6 +2,8 @@
 // Created by wolfboy on 8/8/25.
 //
 
+#include <stdio.h>
+
 #include "spinlock_internal.h"
 #include "scheduler_internal.h"
 
@@ -11,6 +13,7 @@ spin_lock_t *spin_lock_channel;
 spin_lock_t *channel_spin_locks[NUM_CHANNEL_SPINLOCKS];
 
 void spin_locks_init() {
+    KERNEL_DEBUG("Initializing spinlocks...");
     spin_lock_claim(SCHEDULER_SPINLOCK_ID);
     spin_lock_claim(CHANNEL_SPINLOCK_ID);
 

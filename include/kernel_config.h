@@ -160,16 +160,12 @@
 
 // --- Debug ---
 
-#ifndef PRINT
-#define PRINT 0              // either or not to print debug messages
-#endif
-
-#if PRINT
-#define PRINT_WARNING(msg) printf(msg)
-#define PRINT_DEBUG(msg) printf(msg)
+#ifndef NDEBUG
+  #define KERNEL_DEBUG(fmt, ...) \
+      printf("[KERNEL] %s:%d (%s): " fmt "\n", \
+              __FILE__, __LINE__, __func__, ##__VA_ARGS__)
 #else
-#define PRINT_WARNING(msg)
-#define PRINT_DEBUG(msg)
+  #define KERNEL_DEBUG(fmt, ...) ((void)0)
 #endif
 
 #ifndef PROFILE_SCHEDULER
