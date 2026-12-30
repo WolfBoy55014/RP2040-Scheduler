@@ -542,6 +542,10 @@ void get_next_task() {
             (channel_wait_satisfied(potential_task) ||
              absolute_time_diff_us(now, potential_task->resume_us) <= 0)) {
             potential_task->state = TASK_READY;
+            // TODO maybe we just give tasks a 5-10 point priority boost instead
+            scheduler->current_task_index = potential_index;
+            scheduler->current_task = potential_task;
+            break;
         }
 
         // if this task has the highest priority found so far, select it
