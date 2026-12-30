@@ -43,6 +43,8 @@ void task_sleep_us(uint64_t us);
  */
 void task_yield();
 
+void task_wait_channels(uint32_t read_mask, uint32_t write_mask, uint32_t timeout_ms);
+
 /**
  * Request the kernel to resize the stack of the current task
  * Both shrinking and growing is possible

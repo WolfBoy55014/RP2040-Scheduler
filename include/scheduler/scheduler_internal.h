@@ -25,6 +25,8 @@ typedef enum {
     TASK_SUSPENDED,
     TASK_STACK_OVERFLOWED,
     TASK_WAIT_US,
+    TASK_WAIT_CHANNEL_PENDING,
+    TASK_WAIT_CHANNEL,
     TASK_YIELDING,
     TASK_ZOMBIE,
     TASK_DEAD
@@ -40,6 +42,8 @@ typedef struct {
     // --- Task Properties ---
     uint32_t id;                // Task identifier
     uint8_t priority;           // Task priority (higher is more priority)
+    uint32_t wait_read_mask;
+    uint32_t wait_write_mask;
     uint32_t signals;
     uint32_t requested_stack_size;
 
@@ -77,7 +81,7 @@ typedef struct {
     uint8_t core_usage;
 } scheduler_t;
 
-#ifdef PROFILE_SCHEDULER
+#if PROFILE_SCHEDULER
 typedef struct {
     uint64_t start_us;
     uint64_t end_us;

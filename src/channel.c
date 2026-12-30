@@ -12,6 +12,7 @@
 #include "scheduler.h"
 #include "scheduler_internal.h"
 #include "spinlock_internal.h"
+#include "hardware/gpio.h"
 
 // TODO: One-publisher-multiple-consumer channels?
 // use uint8 or uint16 to mask if data is new to each consumer?
@@ -31,7 +32,7 @@ kelp_error_t channel_garbage_collect() {
         channel_spin_lock_unsafe(c);
         com_channel_t* channel = &com_channels[c];
 
-        if (channel->state == CHANNEL_FREE) {
+        if (channel->state == CHANNEL_FREE || channel->state == CHANNEL_ALLOCATED) {
             channel_spin_unlock_unsafe(c);
             continue;
         }
@@ -58,6 +59,21 @@ kelp_error_t channel_garbage_collect() {
     return KELP_OK;
 }
 
+bool channel_wait_satisfied(const task_t* t) {
+    for (uint32_t c = 0; c < NUM_CHANNELS; c++) {
+        const com_channel_t* ch = &com_channels[c];
+        bool owner = ch->owner == t;
+        if (ch->state == CHANNEL_FREE || (!owner && ch->partner != t)) continue;
+
+        const channel_fifo_t* in  = owner ? &ch->fifo_rx : &ch->fifo_tx;
+        const channel_fifo_t* out = owner ? &ch->fifo_tx : &ch->fifo_rx;
+
+        if ((t->wait_read_mask & (1u << c)) && in->full) return true;
+        if ((t->wait_write_mask & (1u << c)) && !out->full) return true;
+    }
+    return false;
+}
+
 kelp_error_t init_channels() {
     KERNEL_DEBUG("Initializing channels...");
     uint32_t saved_irq = global_channel_spin_lock();
@@ -67,7 +83,7 @@ kelp_error_t init_channels() {
         // alloc memory for the fifos
         com_channel_t* channel = &com_channels[c];
         channel->state = CHANNEL_FREE;
-
+        // TODO what if we allocated one large block of memory?
         void* rx_memory = malloc(sizeof(uint8_t) * CHANNEL_SIZE);
         if (rx_memory == NULL) {
             channel_spin_unlock_unsafe(c);
@@ -592,24 +608,7 @@ void com_channel_wait_until_writable(uint16_t channel_id) {
         return;
     }
 
-    uint32_t saved_irq = channel_spin_lock(channel_id);
-    com_channel_t* channel = &com_channels[channel_id];
-    channel_fifo_t* fifo;
-
-    if (is_owner_of_channel_no_lock(channel_id)) {
-        fifo = &channel->fifo_tx;
-    } else {
-        fifo = &channel->fifo_rx;
-    }
-    channel_spin_unlock(channel_id, saved_irq);
-
-    for (uint16_t t = 0; t < CHANNEL_BLOCKING_TIMEOUT_MS * 40; t++) {
-        if (!fifo->full) {
-            break;
-        }
-
-        task_sleep_us(25);
-    }
+    task_wait_channels(0, 1u << channel_id, CHANNEL_BLOCKING_TIMEOUT_MS);
 }
 
 void com_channel_wait_until_readable(uint16_t channel_id) {
@@ -617,22 +616,5 @@ void com_channel_wait_until_readable(uint16_t channel_id) {
         return;
     }
 
-    uint32_t saved_irq = channel_spin_lock(channel_id);
-    com_channel_t* channel = &com_channels[channel_id];
-    channel_fifo_t* fifo;
-
-    if (is_owner_of_channel_no_lock(channel_id)) {
-        fifo = &channel->fifo_rx;
-    } else {
-        fifo = &channel->fifo_tx;
-    }
-    channel_spin_unlock(channel_id, saved_irq);
-
-    for (uint16_t t = 0; t < CHANNEL_BLOCKING_TIMEOUT_MS * 40; t++) {
-        if (fifo->full) {
-            break;
-        }
-
-        task_sleep_us(25);
-    }
+    task_wait_channels(1u << channel_id, 0, CHANNEL_BLOCKING_TIMEOUT_MS);
 }

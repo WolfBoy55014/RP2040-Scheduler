@@ -74,7 +74,7 @@ kernel_true:
 
 PendSV_Handler:
     blx scheduler_spin_lock // aquire spinlock
-    mov r3, r0              // save interrupts to r3 (I love you r3 ♡)
+    push {r0, r1}           // preserve IRQ state on MSP, keeping 8-byte alignment
 
     blx scheduler_is_started // get whether this core's scheduler is started or not
 
@@ -103,10 +103,9 @@ PendSV_Handler:
 first_context_switch:       // skip here if this is the first time running, as there is nothing to save
     blx get_next_task       // run `get_next_task` to get the next task
 
-    mov r1, sp              // get the msp (through sp) and save it for later
-
     blx get_current_task    // get the current task of this core's scheduler
 
+    mov r1, sp              // get the msp (through sp) and save it for later
     ldr r2, [r0]            // get the current task's stack pointer
     mov sp, r2              // and use it for now
 
@@ -127,7 +126,7 @@ first_context_switch:       // skip here if this is the first time running, as t
 
     isb
 
-    mov r0, r3              // grab saved interrupts
+    pop {r0, r1}             // restore saved IRQ state
     blx scheduler_spin_unlock   // release spinlock
 
     ldr r0, =0xFFFFFFFD     // load `0xFFFFFFFD` (special address to tell cpu to go back to process mode)

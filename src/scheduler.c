@@ -207,7 +207,6 @@ static void remove_task(task_t* task) {
         task->state = TASK_ZOMBIE;
     } else {
         task->state = TASK_DEAD;
-        num_tasks--;
     }
     scheduler_spin_unlock(saved_irq);
 
@@ -503,6 +502,11 @@ void get_next_task() {
         // when we move to dual-core, this will be useful
     }
 
+    // do not make the wait wakeable until this core has saved the task context
+    if (current_task->state == TASK_WAIT_CHANNEL_PENDING) {
+        current_task->state = TASK_WAIT_CHANNEL;
+    }
+
     if (current_task->state == TASK_ZOMBIE) {
         current_task->state = TASK_DEAD;
     }
@@ -532,6 +536,12 @@ void get_next_task() {
             if (absolute_time_diff_us(now, potential_task->resume_us) <= 0) {
                 potential_task->state = TASK_READY;
             }
+        }
+
+        if (potential_task->state == TASK_WAIT_CHANNEL &&
+            (channel_wait_satisfied(potential_task) ||
+             absolute_time_diff_us(now, potential_task->resume_us) <= 0)) {
+            potential_task->state = TASK_READY;
         }
 
         // if this task has the highest priority found so far, select it
@@ -919,6 +929,17 @@ void task_yield() {
     task_t* current_task = get_current_task();
     current_task->state = TASK_YIELDING;
     scheduler_spin_unlock(saved_irq);
+    scheduler_raise_pendsv();
+}
+
+void task_wait_channels(uint32_t read_mask, uint32_t write_mask, uint32_t timeout_ms) {
+    const uint32_t irq = scheduler_spin_lock();
+    task_t* t = get_current_task();
+    t->wait_read_mask = read_mask;
+    t->wait_write_mask = write_mask;
+    t->resume_us = make_timeout_time_ms(timeout_ms);
+    t->state = TASK_WAIT_CHANNEL_PENDING;
+    scheduler_spin_unlock(irq);
     scheduler_raise_pendsv();
 }
 

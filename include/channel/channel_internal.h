@@ -41,6 +41,8 @@ extern com_channel_t com_channels[NUM_CHANNELS];
  */
 kelp_error_t channel_garbage_collect();
 
+bool channel_wait_satisfied(const task_t* t);
+
 kelp_error_t init_channels();
 
 #endif //CHANNEL_INTERNAL_H

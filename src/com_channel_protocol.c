@@ -504,8 +504,8 @@ kelp_error_t com_get_char_array_fast(const uint16_t channel_id, char (*data)[CHA
     uint8_t bytes[CHANNEL_SIZE];
 
     kelp_error_t error = com_channel_read(channel_id, bytes, size, CHANNEL_SIZE);
-    *size -= 3;
     KELP_RETURN_ON_ERROR(error);
+    *size -= 3;
 
     if (bytes[0] != COM_TYPE_ARRAY) {
         return KELP_WRONG_TYPE; // wrong data type
