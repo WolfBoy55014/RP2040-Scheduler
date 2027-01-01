@@ -40,12 +40,11 @@ typedef struct {
     uint32_t *stack_base;       // Base of stack memory
 
     // --- Task Properties ---
-    uint32_t id;                // Task identifier
+    uint32_t pid;                // Task identifier
     uint8_t priority;           // Task priority (higher is more priority)
     uint32_t wait_read_mask;
     uint32_t wait_write_mask;
     uint32_t signals;
-    uint32_t requested_stack_size;
 
     // --- State Properties ---
     volatile task_state_t state;// State of the task
@@ -81,20 +80,6 @@ typedef struct {
     uint8_t core_usage;
 } scheduler_t;
 
-#if PROFILE_SCHEDULER
-typedef struct {
-    uint64_t start_us;
-    uint64_t end_us;
-    bool ran_cpu_usage;
-    bool ran_stack_usage;
-    bool ran_stack_resize;
-    bool ran_channel_collection;
-    bool ran_schedular_collection;
-    bool ran_governor;
-} scheduler_profile_t;
-
-extern scheduler_profile_t profile;
-#endif
 
 /* Scheduler Variables */
 extern scheduler_t schedulers[CORE_COUNT];

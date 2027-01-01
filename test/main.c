@@ -294,7 +294,7 @@ void monitor_task(uint32_t pid) {
                 continue;
             }
 
-            printf("Task %lu: [", task->id);
+            printf("Task %lu: [", task->pid);
 
             uint8_t usage = task->cpu_usage;
             for (int u = 0; u < 100; u += 100 / length) {
@@ -317,7 +317,7 @@ void monitor_task(uint32_t pid) {
                 continue;
             }
 
-            printf("Task %lu: [", task->id);
+            printf("Task %lu: [", task->pid);
 
             uint8_t usage = task->stack_usage;
             for (int u = 0; u < 100; u += 100 / length) {

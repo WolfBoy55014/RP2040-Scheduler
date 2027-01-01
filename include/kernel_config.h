@@ -61,7 +61,9 @@
 // so a stack is 4 times larger in *bytes*
 
 #ifndef DYNAMIC_STACK
-#define DYNAMIC_STACK 1         // perform dynamic re-allocation of stacks as they grow
+#define DYNAMIC_STACK 0         // perform dynamic re-allocation of stacks as they grow
+                                // Not officially supported with KelpOS. Some things need fixing
+                                // to work well with moving stacks before this works properly again
 #endif
 
 #if DYNAMIC_STACK
@@ -84,10 +86,6 @@
                                 // or are experiencing random crashes)
 #endif
 
-#else
-#ifndef STACK_SIZE
-#define STACK_SIZE 2048          // stack size of each task. a task will be suspended if going over this limit
-#endif
 #endif
 
 #ifndef STACK_OVERFLOW_THRESHOLD
@@ -166,10 +164,6 @@
               __FILE__, __LINE__, __func__, ##__VA_ARGS__)
 #else
   #define KERNEL_DEBUG(fmt, ...) ((void)0)
-#endif
-
-#ifndef PROFILE_SCHEDULER
-#define PROFILE_SCHEDULER 0
 #endif
 
 #ifndef DUMP_STACKS

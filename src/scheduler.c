@@ -23,9 +23,6 @@
 scheduler_t schedulers[CORE_COUNT];
 uint32_t num_tasks;
 task_t tasks[MAX_TASKS];
-#if PROFILE_SCHEDULER
-scheduler_profile_t profile;
-#endif
 
 /* Public Assembly Functions */
 __attribute__((noinline))
@@ -41,7 +38,7 @@ void heap_dump() {
         if (task->state == TASK_FREE) {
             continue;
         }
-        printf("(Task: %lu, Top: %p, Base: %p, SP: %p)", task->id, task->stack, task->stack_base, task->stack_pointer);
+        printf("(Task: %lu, Top: %p, Base: %p, SP: %p)", task->pid, task->stack, task->stack_base, task->stack_pointer);
     }
     printf(")\n");
 }
@@ -72,9 +69,6 @@ void set_scheduler_started(bool started) {
 }
 
 static uint32_t resize_stack(task_t* task, uint32_t new_size) {
-#if PROFILE_SCHEDULER
-    profile.ran_stack_resize = true;
-#endif
 #if DUMP_STACKS
     heap_dump();
 #endif
@@ -220,7 +214,7 @@ static void task_return() {
 }
 
 __attribute__((noinline))
-static void idle_task(uint32_t pid, uint32_t* signals, char* args) {
+static void idle_task(uint32_t pid, uint32_t* signals, char** argv, uint32_t argc) {
     while (true) {
         pico_default_asm_volatile("wfi");
     }
@@ -228,7 +222,7 @@ static void idle_task(uint32_t pid, uint32_t* signals, char* args) {
 
 static void scheduler_start_this_core() {
     KERNEL_DEBUG("Starting scheduler on core %u", get_core_num());
-    task_add(idle_task, 0 + CORE_NUM, 0);
+    task_add(idle_task, CORE_NUM, 256, 0);
     scheduler_t* scheduler = get_scheduler();
 #if CPU_FANCY_USAGE_MONITORING
     scheduler->us_executing = 0;
@@ -254,7 +248,7 @@ static void scheduler_start_this_core() {
 
 static bool task_exists_no_lock(uint32_t pid) {
     for (uint32_t i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].id == pid && tasks[i].state != TASK_FREE) {
+        if (tasks[i].pid == pid && tasks[i].state != TASK_FREE) {
             return true; // id exists
         }
     }
@@ -349,11 +343,7 @@ static bool find_and_flag_stack_overflow(task_t* task) {
     uint32_t* check_point = task->stack + STACK_OVERFLOW_THRESHOLD - 1;
 
     if (*check_point != STACK_FILLER) {
-#if DYNAMIC_STACK
         task->state = TASK_STACK_OVERFLOWED;
-#else
-        task->state = TASK_SUSPENDED;
-#endif
         return false;
     }
 
@@ -414,15 +404,7 @@ static void calculate_stack_usage() {
 #endif
 
         if (stack_unused < STACK_OVERFLOW_THRESHOLD) {
-#if DYNAMIC_STACK
-            if (task->stack_size < MAX_STACK_SIZE) {
-                resize_stack(task, task->stack_size + STACK_STEP_SIZE);
-            } else {
-                task->state = TASK_SUSPENDED;
-            }
-#else
-            task->state = TASK_SUSPENDED;
-#endif
+            task->state = TASK_STACK_OVERFLOWED;
         }
     }
 
@@ -451,12 +433,6 @@ static void scheduler_garbage_collect() {
 #if DYNAMIC_STACK
             if (task->stack_size < MAX_STACK_SIZE) {
                 uint32_t desired_size = task->stack_size + STACK_STEP_SIZE;
-                // if the task has specified an amount:
-                if (task->requested_stack_size != 0) {
-                    desired_size = task->requested_stack_size;
-                    task->requested_stack_size = 0;
-                }
-                uint32_t old_size = task->stack_size;
                 uint32_t new_size = resize_stack(task, desired_size);
                 if (new_size == desired_size) {
                     task->state = TASK_READY;
@@ -477,7 +453,6 @@ static void scheduler_garbage_collect() {
 // Task Scheduling Functions
 // ---------------------------+
 
-// TODO: optimize by making it so it only has to loop through existing tasks, not all possible tasks
 __attribute__((noinline))
 void get_next_task() {
 #if PRINT
@@ -490,7 +465,7 @@ void get_next_task() {
     uint32_t time_passed = time_us_32() - scheduler->loop_start_us;
     current_task->us_executing += time_passed;
     scheduler->us_executing += time_passed;
-    if (current_task->id < CORE_COUNT) {
+    if (current_task->pid < CORE_COUNT) {
         scheduler->us_idling += time_passed;
     }
 #endif
@@ -566,7 +541,7 @@ void get_next_task() {
     }
 #if PRINT
     printf("\ntime: %lu\n", time_us_32() - start_time);
-    printf("Loading task id: %lu\n", scheduler->current_task->id);
+    printf("Loading task id: %lu\n", scheduler->current_task->pid);
 #endif
     scheduler->current_task->state = TASK_RUNNING; // tell scheduler that the new task is running
 #if CPU_FANCY_USAGE_MONITORING
@@ -610,7 +585,7 @@ void hard_fault_handler_c(uint32_t* fault_stack) {
     if (scheduler_is_started()) {
         task_t* current_task = get_current_task();
         if (current_task) {
-            task_id = current_task->id;
+            task_id = current_task->pid;
             task_stack_base = current_task->stack_base;
             task_stack_top = current_task->stack;
         }
@@ -647,16 +622,6 @@ void hard_fault_handler_c(uint32_t* fault_stack) {
 
 __attribute__((noinline))
 void SysTick_Handler(void) {
-#if PROFILE_SCHEDULER
-    profile.ran_channel_collection = false;
-    profile.ran_schedular_collection = false;
-    profile.ran_cpu_usage = false;
-    profile.ran_governor = false;
-    profile.ran_stack_resize = false;
-    profile.ran_stack_usage = false;
-
-    profile.start_us = time_us_64();
-#endif
 
 #if CORE_COUNT > 1
     // read and handle signals from other core
@@ -668,7 +633,7 @@ void SysTick_Handler(void) {
     scheduler->ticks_executing++;
     task_t* task = get_current_task();
 
-    if (task->id < CORE_COUNT) {
+    if (task->pid < CORE_COUNT) {
         scheduler->ticks_idling++;
     }
 
@@ -677,46 +642,23 @@ void SysTick_Handler(void) {
 
     if (CORE_NUM == 0) {
         if ((scheduler->ticks_since_start % STACK_MONITOR_PERIOD) == 0) {
-#if PROFILE_SCHEDULER
-            profile.ran_stack_usage = true;
-#endif
             calculate_stack_usage();
         }
         if ((scheduler->ticks_since_start % CHANNEL_GARBAGE_COLLECT_PERIOD) == 0) {
-#if PROFILE_SCHEDULER
-            profile.ran_channel_collection = true;
-#endif
             channel_garbage_collect();
         }
         if ((scheduler->ticks_since_start % CPU_USAGE_PERIOD) == 0) {
-#if PROFILE_SCHEDULER
-            profile.ran_cpu_usage = true;
-#endif
             calculate_cpu_usage();
         }
         if ((scheduler->ticks_since_start % SCHEDULER_GARBAGE_COLLECT_PERIOD) == 0) {
-#if PROFILE_SCHEDULER
-            profile.ran_schedular_collection = true;
-#endif
             scheduler_garbage_collect();
         }
 #if USE_GOVERNOR
         if ((scheduler->ticks_since_start % GOVERNOR_PERIOD) == 0) {
-#if PROFILE_SCHEDULER
-            profile.ran_governor = true;
-#endif
             governor_update();
         }
 #endif
     }
-
-#if PROFILE_SCHEDULER
-    profile.end_us = time_us_64();
-
-    printf("\ntime: %llu, su: %u, sr: %u, sc: %u, cc: %u, cu: %u, cg: %u\n", profile.end_us - profile.start_us,
-           profile.ran_stack_usage, profile.ran_stack_resize, profile.ran_schedular_collection,
-           profile.ran_channel_collection, profile.ran_cpu_usage, profile.ran_governor);
-#endif
 
     scheduler->ticks_since_start++;
 
@@ -778,9 +720,9 @@ kelp_error_t kernel_start() {
 // ---------------------------+
 
 __attribute__((noinline))
-kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), const uint32_t id, char* args,
-                           const uint8_t priority) {
-    // Acquire lock for initial checks
+kelp_error_t task_add_args(task_function_t task_function, uint32_t pid, uint32_t stack_bytes, char** argv,
+                           uint32_t argc, uint8_t priority) {
+    // acquire lock for initial checks
     const uint32_t saved_irq = scheduler_spin_lock();
 
     if (num_tasks >= MAX_TASKS) {
@@ -789,7 +731,7 @@ kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), co
         return KELP_NONE_FREE; // no more slots empty
     }
 
-    if (task_exists_no_lock(id)) {
+    if (task_exists_no_lock(pid)) {
         KERNEL_DEBUG("Task id already taken.\n");
         scheduler_spin_unlock(saved_irq);
         return KELP_ID_TAKEN; // id taken
@@ -825,24 +767,32 @@ kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), co
 #if OPTIMIZE_STACK_MONITORING
     task->stack_recalculate_cooldown = 0;
 #endif
-    task->id = id;
+    task->pid = pid;
     task->priority = priority;
 
-#if DYNAMIC_STACK
-    // TODO: should we add the arg length to the stack size every time we resize?
-    // That would make the stack size the same regardless of arg length
-    const uint32_t stack_size = STARTING_STACK_SIZE;
-#else
-    const uint32_t stack_size = STACK_SIZE;
-#endif
-    task->stack = (uint32_t *) malloc(stack_size * sizeof(uint32_t)); // dynamically get stack from heap
+    uint32_t argv_array_size = 0;
+    uint32_t args_block_words = 0;
+
+    if (argv != NULL) {
+        // measure size of arguments block
+        uint32_t argv_strings_size = 0;
+        for (uint32_t i = 0; i < argc; i++) argv_strings_size += strlen(argv[i]) + 1;
+        argv_array_size = (argc + 1) * sizeof(char*);       // +1 = NULL terminator
+
+        // size the argv block (strings + pointer array), in whole words
+        args_block_words = (argv_strings_size + argv_array_size + 3) / 4;
+    }
+
+    uint32_t stack_size = (stack_bytes / sizeof(uint32_t)) + args_block_words;
+
+    task->stack = (uint32_t *) malloc(stack_size * sizeof(uint32_t));          // dynamically get stack from heap
 
     if (task->stack == NULL) {
         return KELP_MEMORY;
     }
 
     task->stack_size = stack_size; // in 32bit words
-    task->stack_base = task->stack + task->stack_size - 1; // highest value in stack (where the sp starts)
+    task->stack_base = task->stack + task->stack_size - 1;  // highest value in stack (where the sp starts)
 #if OPTIMIZE_STACK_MONITORING
     task->stack_hwm = 0;
 #endif
@@ -856,27 +806,31 @@ kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), co
     task->stack_pointer = task->stack_base;
 
     // insert arguments
-    uint32_t args_size = strlen(args) + 1;
-    uint32_t args_size_uint32 = (args_size + 3) / 4;
-    char* args_in_stack = (char *) (task->stack_base - args_size_uint32);
 
-    args_in_stack[args_size] = '\0';
-    for (uint32_t i = 0; i < args_size; i++) {
-        args_in_stack[i] = args[i];
+    // array at block start (word-aligned), strings above it
+    char** argv_out = (char**) (task->stack_base - args_block_words);
+    char*  strings  = (char*) argv_out + argv_array_size;
+
+    char* s = strings;
+    for (uint32_t i = 0; i < argc; i++) {
+        const uint32_t len = strlen(argv[i]) + 1;
+        memcpy(s, argv[i], len);        // copy
+        argv_out[i] = s;                // record where THIS copy lives
+        s += len;
     }
-
-    task->stack_pointer -= args_size_uint32 + 1;
+    argv_out[argc] = NULL;
+    task->stack_pointer -= args_block_words + 1;
 
     // set up initial stack frame for context switching
     *(task->stack_pointer--) = (uint32_t) 0x01000000; // PSR (Thumb bit set)
     *(task->stack_pointer--) = (uint32_t) task_function; // PC (where to start)
     *(task->stack_pointer--) = (uint32_t) task_return; // LR (return address)
     *(task->stack_pointer--) = 12; // R12
-    *(task->stack_pointer--) = args_size; // R3
-    *(task->stack_pointer--) = (uint32_t) args_in_stack; // R2 (pointer to args)
+    *(task->stack_pointer--) = argc; // R3
+    *(task->stack_pointer--) = (uint32_t) argv_out; // R2 (pointer to args)
     // TODO: passing a pointer to a value in the task struct prevents MPU usage
     *(task->stack_pointer--) = (uint32_t) &task->signals; // R1 (pass signals to task)
-    *(task->stack_pointer--) = task->id; // R0 (pass id to task)
+    *(task->stack_pointer--) = task->pid; // R0 (pass id to task)
 
     // I'm leaving these here as a testimony of frustration
     // These are pushed by C onto the stack upon entering the interrupt handler.
@@ -901,8 +855,8 @@ kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), co
     return KELP_OK;
 }
 
-kelp_error_t task_add(void (*task_function)(uint32_t, uint32_t*, char*), const uint32_t id, const uint8_t priority) {
-    return task_add_args(task_function, id, "\0", priority);
+kelp_error_t task_add(task_function_t task_function, const uint32_t pid, uint32_t stack_size, const uint8_t priority) {
+    return task_add_args(task_function, pid, stack_size, NULL, 0, priority);
 }
 
 void task_sleep_ms(uint32_t ms) {
@@ -947,49 +901,6 @@ void task_wait_channels(uint32_t read_mask, uint32_t write_mask, uint32_t timeou
     scheduler_raise_pendsv();
 }
 
-kelp_error_t task_request_stack(uint32_t stack_size) {
-#if DYNAMIC_STACK
-    const uint32_t saved_irq = scheduler_spin_lock();
-    task_t* current_task = get_current_task();
-    current_task->state = TASK_STACK_OVERFLOWED;
-    current_task->requested_stack_size = stack_size;
-    scheduler_spin_unlock(saved_irq);
-    scheduler_raise_pendsv();
-
-    current_task = get_current_task();
-    if (current_task->stack_size == stack_size) {
-        return KELP_OK;
-    }
-#endif
-    return KELP_ERROR;
-}
-
-kelp_error_t task_stack_fit_buffer(const uint32_t headroom, const uint32_t buffer_bytes, const bool shrink) {
-#if DYNAMIC_STACK
-    // convert bytes to 32-bit words, rounding up
-    const uint32_t buffer_words = (buffer_bytes + 3) / 4;
-    // headroom for all other locals and call frames
-    const uint32_t needed_words = buffer_words + headroom + STACK_OVERFLOW_THRESHOLD;
-
-    if (!shrink) {
-        // skip if stack is already big enough
-        task_t* current_task = get_current_task();
-        uint32_t current_stack_size = current_task->stack_size;
-        if (current_stack_size >= needed_words) {
-            return KELP_OK;
-        }
-    }
-
-    if (needed_words > MAX_STACK_SIZE) {
-        return KELP_MEMORY;
-    }
-
-    return task_request_stack(needed_words);
-#else
-    return KELP_ERROR;
-#endif
-}
-
 void task_end(int32_t code) {
     task_return();
 }
@@ -1000,7 +911,7 @@ void task_signal(uint32_t pid, uint32_t signals) {
     // TODO: create function to get task pointer from pid
     const uint32_t saved_irq = scheduler_spin_lock();
     for (uint32_t i = 0; i < MAX_TASKS; i++) {
-        if (tasks[i].id == pid && tasks[i].state != TASK_FREE) {
+        if (tasks[i].pid == pid && tasks[i].state != TASK_FREE) {
             task = &tasks[i];
             break;
         }

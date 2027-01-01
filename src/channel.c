@@ -38,7 +38,7 @@ kelp_error_t channel_garbage_collect() {
         }
 
         // remove it if it's owner no longer exists
-        if (!task_exists(channel->owner->id)) {
+        if (!task_exists(channel->owner->pid)) {
             channel_spin_unlock_unsafe(c);
             com_channel_free(c);
             continue;
@@ -204,10 +204,10 @@ uint32_t get_channel_partner_pid(uint16_t channel_id) {
     if (is_connected_to_channel_no_lock(channel_id)) {
         if (is_owner_of_channel_no_lock(channel_id)) {
             channel_spin_unlock(channel_id, saved_irq);
-            return com_channels[channel_id].partner->id;
+            return com_channels[channel_id].partner->pid;
         } else {
             channel_spin_unlock(channel_id, saved_irq);
-            return com_channels[channel_id].owner->id;
+            return com_channels[channel_id].owner->pid;
         }
     }
 
@@ -227,7 +227,7 @@ kelp_error_t com_channel_request(uint32_t with_pid, bool autoFree, uint16_t* cha
 
     // check if `with_pid` matches the current (callee's) pid
     task_t* current_task = get_current_task();
-    if (current_task->id == with_pid) {
+    if (current_task->pid == with_pid) {
         scheduler_spin_unlock(saved_irq);
         return KELP_INVALID;
     }
@@ -237,7 +237,7 @@ kelp_error_t com_channel_request(uint32_t with_pid, bool autoFree, uint16_t* cha
         if (tasks[t].state == TASK_FREE) {
             continue;
         }
-        if (tasks[t].id == with_pid) {
+        if (tasks[t].pid == with_pid) {
             with = &tasks[t];
             break;
         }
@@ -256,8 +256,8 @@ kelp_error_t com_channel_request(uint32_t with_pid, bool autoFree, uint16_t* cha
         channel_spin_lock_unsafe(c);
         com_channel_t* potential_channel = &com_channels[c];
         if (potential_channel->state == CHANNEL_CONNECTED) {
-            if (potential_channel->owner->id == current_task->id &&
-                potential_channel->partner->id == with_pid) {
+            if (potential_channel->owner->pid == current_task->pid &&
+                potential_channel->partner->pid == with_pid) {
                 *channel_id = c; // remind them they already have this one
                 channel = potential_channel;
                 channel_spin_unlock_unsafe(c);

@@ -16,13 +16,15 @@
 #define TASK_SIGUSR1 (1 << 7)
 #define TASK_SIGUSR2 (1 << 8)
 
+typedef void (*task_function_t)(uint32_t, uint32_t*, char**, uint32_t);
+
 /* Basic Scheduler Functions */
 kelp_error_t kernel_start();
 
-kelp_error_t task_add_args(void (*task_function)(uint32_t, uint32_t*, char*), uint32_t id, char* args,
-                           uint8_t priority);
+kelp_error_t task_add_args(task_function_t task_function, uint32_t pid, uint32_t stack_size, char** argv,
+                           uint32_t argc, uint8_t priority);
 
-kelp_error_t task_add(void (*task_function)(uint32_t, uint32_t*, char*), uint32_t id, uint8_t priority);
+kelp_error_t task_add(task_function_t task_function, uint32_t pid, uint32_t stack_size, uint8_t priority);
 
 // task management
 /**
@@ -44,23 +46,6 @@ void task_sleep_us(uint64_t us);
 void task_yield();
 
 void task_wait_channels(uint32_t read_mask, uint32_t write_mask, uint32_t timeout_ms);
-
-/**
- * Request the kernel to resize the stack of the current task
- * Both shrinking and growing is possible
- * @param stack_size the stack size wanted
- * @return KELP_OK if resize was successful
- */
-kelp_error_t task_request_stack(uint32_t stack_size);
-
-/**
- * Resize the stack to fit a buffer
- * @param headroom stack size required for normal operation, apart from what is needed for the buffer
- * @param buffer_bytes size of buffer in bytes
- * @param shrink whether to allow shrinking the stack
- * @return KELP_OK if resize was successful
- */
-kelp_error_t task_stack_fit_buffer(uint32_t headroom, uint32_t buffer_bytes, bool shrink);
 
 void task_end(int32_t code); // TODO: Replace with returning an int the normal way
 
